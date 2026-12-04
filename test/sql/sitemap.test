@@ -1,0 +1,86 @@
+# name: test/sql/sitemap.test
+# description: Sitemap parsing and bounded traversal with authored HTTP documents
+# group: [sitemap]
+
+require vgi
+
+require-env SITEMAP_WORKER
+
+require-env SITEMAP_MOCK_API
+
+statement ok
+ATTACH 'sitemap' (TYPE vgi, LOCATION '{SITEMAP_WORKER}');
+
+query TTT
+SELECT kind, loc, lastmod FROM sitemap.main.parse('<urlset><url><loc>https://example.test/a?x=1&amp;y=2</loc><lastmod>2026-12-01</lastmod></url></urlset>');
+----
+url	https://example.test/a?x=1&y=2	2026-12-01
+
+query TTT
+SELECT alternate_languages[1], alternate_urls[1], error FROM sitemap.main.parse('<urlset xmlns:x="http://www.w3.org/1999/xhtml"><url><loc>https://example.test/a</loc><x:link rel="alternate" hreflang="de" href="https://example.test/de/a"/></url></urlset>');
+----
+de	https://example.test/de/a	NULL
+
+query T
+SELECT error FROM sitemap.main.parse('<!DOCTYPE urlset SYSTEM "file:///etc/passwd"><urlset/>');
+----
+doctype_forbidden
+
+query T
+SELECT error FROM sitemap.main.parse(NULL);
+----
+null_input
+
+query I
+SELECT count(*) FROM sitemap.main.parse('<urlset/>');
+----
+0
+
+query II
+SELECT id, count(p.loc) FROM (VALUES (1, '<urlset><url><loc>https://example.test/a</loc></url><url><loc>https://example.test/a</loc></url></urlset>'), (2, '<urlset/>')) t(id,xml) LEFT JOIN LATERAL sitemap.main.parse(t.xml) p ON true GROUP BY id ORDER BY id;
+----
+1	2
+2	0
+
+query IT
+SELECT count(*), min(p.error) FROM range(5000) t(i), sitemap.main.parse('invalid:' || i) p;
+----
+5000	invalid_xml
+
+query I
+SELECT count(*) FROM sitemap.main.parse('<urlset>' || repeat('<url><loc>https://example.test/a</loc></url>', 1000) || '</urlset>');
+----
+1000
+
+statement ok
+CREATE TEMP TABLE crawl AS SELECT * FROM sitemap.main.crawl('{SITEMAP_MOCK_API}/root.xml');
+
+query TI
+SELECT kind, count(*) FROM crawl GROUP BY kind ORDER BY kind;
+----
+document	4
+error	3
+sitemap	6
+url	3
+
+query T
+SELECT error FROM crawl WHERE error IS NOT NULL ORDER BY error;
+----
+duplicate_document
+http_404
+index_cycle
+
+query TTT
+SELECT loc, lastmod, alternate_languages[1] FROM crawl WHERE kind='url' AND entry_index=0;
+----
+https://example.test/a	2026-12-01	de
+
+query I
+SELECT count(*) FROM sitemap.main.crawl('{SITEMAP_MOCK_API}/root.xml', max_depth := 0) WHERE error='depth_limit';
+----
+4
+
+statement error
+SELECT * FROM sitemap.main.crawl('https://example.test/root.xml', max_documents := 0);
+----
+<REGEX>:.*

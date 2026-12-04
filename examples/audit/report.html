@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Find duplicate sitemap URLs and pages missing from your sitemap | DuckDB SQL</title><meta name="description" content="A sitemap coverage audit needs more than a URL list. Duplicate entries can inflate counts, and an unreadable child sitemap can make a missing page look like a publishing error. This example keeps traversal diagnostics beside the URL relation and joins the deduplicated URL inventory to an authored traffic table.">
+<style>body{max-width:1120px;margin:48px auto;padding:0 24px;background:#fafbf9;color:#20352e;font:17px/1.65 system-ui,sans-serif}h1,h2{line-height:1.2}h1{font-size:42px;max-width:950px}h2{margin-top:40px}a{color:#146175}pre{background:#edf2ef;padding:20px;overflow:auto;border-radius:8px;font-size:14px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:10px;border-bottom:1px solid #c7d7cf}th{background:#e8efea}.note{border-left:4px solid #479479;padding:12px 20px;background:#eff5ef}.muted{color:#55665e}</style>
+<p class="muted">Query.Farm · Executed SQL tutorial · TypeScript worker v0.1.0</p>
+<h1>Find duplicate sitemap URLs and pages missing from your sitemap</h1><p>A sitemap coverage audit needs more than a URL list. Duplicate entries can inflate counts, and an unreadable child sitemap can make a missing page look like a publishing error. This example keeps traversal diagnostics beside the URL relation and joins the deduplicated URL inventory to an authored traffic table.</p><p class="note">Executed against authored loopback sitemaps: a nested index, gzip URL list, duplicate reference, cycle, empty document and missing document. The crawl returned four successful document observations and three diagnostic rows. The results below describe only the observed URLs; the missing branch prevents a complete-coverage claim.</p>
+<h2>Capture observations once</h2><p>Attach the worker using the <a href="../../README.md">setup instructions</a>, then materialize the data for reuse. Replace the example path or URL with your input:</p><pre><code>CREATE TEMP TABLE observed AS
+SELECT * FROM sitemap.main.crawl(&#x27;https://your-site.example/sitemap-index.xml&#x27;);
+
+-- Inspect these before treating coverage as complete.
+SELECT source, error FROM observed WHERE error IS NOT NULL ORDER BY source;
+
+-- Authored traffic values for this example; replace with your export.
+CREATE TEMP TABLE traffic(url, clicks) AS VALUES
+  (&#x27;https://example.test/a&#x27;, 80), (&#x27;https://example.test/c&#x27;, 20);</code></pre>
+<h2>Join and aggregate at the right level</h2><pre><code>WITH urls AS (SELECT loc,
+  count(*) occurrences
+FROM observed
+WHERE kind=&#x27;url&#x27;
+GROUP BY loc)
+SELECT coalesce(u.loc,t.url) url,
+  coalesce(u.occurrences,0) sitemap_entries,
+  coalesce(t.clicks,0) clicks
+FROM urls u
+FULL JOIN traffic t ON u.loc=t.url
+ORDER BY url</code></pre><div class="scroll"><table><thead><tr><th>url</th><th>sitemap_entries</th><th>clicks</th></tr></thead><tbody><tr><td>https://example.test/a</td><td>2</td><td>80</td></tr><tr><td>https://example.test/b</td><td>1</td><td>0</td></tr><tr><td>https://example.test/c</td><td>0</td><td>20</td></tr></tbody></table></div><p>Page /a appears twice and has 80 fixture clicks. Page /b appears once and has no matching traffic row. Page /c has 20 fixture clicks but was absent from the successfully read sitemap documents. Because the crawl has a missing branch, investigate that failure before deciding /c needs to be added. Zero clicks here means no matching row in this supplied export, not proof of zero search demand or indexation.</p>
+<h2>Preserve the limits of the evidence</h2><p>The worker preserves original lastmod text, valid priority values and aligned hreflang/URL arrays. It reads referenced sitemap documents on the exact root origin, never the pages or alternate URLs themselves. Limits, cycles, duplicate document references and failed HTTP responses stay visible. It does not evaluate robots.txt or submit sitemaps to search engines.</p>
+<h2>Reproduce the result</h2><pre><code>make example-audit</code></pre><p>This command builds a standalone executable, runs it outside the checkout with stock DuckDB and authored fixtures, checks the displayed result, and regenerates this article. It requires Bun and uv. Initial package and signed extension installation uses the network; the article's source data is local and synthetic.</p>
+<p class="muted">Executed 2026-12-04T17:05:06.622773+00:00 · stock DuckDB 2.0.1 · VGI 9773130dde. <a href="results.json">Captured SQL, results and executable hash</a>.</p></html>

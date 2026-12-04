@@ -1,0 +1,156 @@
+{
+  "status": "passed",
+  "executed_at": "2026-12-04T17:05:06.622773+00:00",
+  "engine": "stock DuckDB",
+  "engine_version": "2.0.1",
+  "extension_version": "9773130dde",
+  "transport": "resident HTTP",
+  "isolated_compiled_artifact": true,
+  "worker_sha256": "9723e23e63d0e2fa878ea56374123c9182cf5a11e5c3d4f2b80f09289698a7db",
+  "checks": [
+    {
+      "name": "nested compressed sitemap coverage",
+      "status": "passed",
+      "sql": "SELECT kind,count(*) FROM observed GROUP BY kind ORDER BY kind",
+      "rows": [
+        [
+          "document",
+          4
+        ],
+        [
+          "error",
+          3
+        ],
+        [
+          "sitemap",
+          6
+        ],
+        [
+          "url",
+          3
+        ]
+      ]
+    },
+    {
+      "name": "partial failures remain queryable",
+      "status": "passed",
+      "sql": "SELECT error FROM observed WHERE error IS NOT NULL ORDER BY error",
+      "rows": [
+        [
+          "duplicate_document"
+        ],
+        [
+          "http_404"
+        ],
+        [
+          "index_cycle"
+        ]
+      ]
+    },
+    {
+      "name": "hreflang and date-only precision",
+      "status": "passed",
+      "sql": "SELECT loc,lastmod,alternate_languages[1],alternate_urls[1] FROM observed WHERE kind='url' AND entry_index=0",
+      "rows": [
+        [
+          "https://example.test/a",
+          "2026-12-01",
+          "de",
+          "https://example.test/de/a"
+        ]
+      ]
+    },
+    {
+      "name": "preserve empty child inputs",
+      "status": "passed",
+      "sql": "SELECT t.id,p.loc FROM (VALUES (1,'<urlset/>')) t(id,xml) LEFT JOIN LATERAL sitemap.main.parse(t.xml) p ON true",
+      "rows": [
+        [
+          1,
+          null
+        ]
+      ]
+    },
+    {
+      "name": "large result fanout",
+      "status": "passed",
+      "sql": "SELECT count(*) FROM sitemap.main.parse('<urlset>'||repeat('<url><loc>https://example.test/a</loc></url>',1000)||'</urlset>')",
+      "rows": [
+        [
+          1000
+        ]
+      ]
+    },
+    {
+      "name": "multiple input Arrow batches",
+      "status": "passed",
+      "sql": "SELECT count(*),min(p.error) FROM range(5000) t(i), sitemap.main.parse('invalid:'||i) p",
+      "rows": [
+        [
+          5000,
+          "invalid_xml"
+        ]
+      ]
+    },
+    {
+      "name": "null and DTD diagnostics",
+      "status": "passed",
+      "sql": "SELECT p.error FROM (VALUES (NULL),('<!DOCTYPE urlset SYSTEM \"file:///etc/passwd\"><urlset/>')) t(xml),sitemap.main.parse(t.xml) p ORDER BY p.error",
+      "rows": [
+        [
+          "doctype_forbidden"
+        ],
+        [
+          "null_input"
+        ]
+      ]
+    },
+    {
+      "name": "executed article",
+      "status": "passed",
+      "sql": "WITH urls AS (SELECT loc, count(*) occurrences FROM observed WHERE kind='url' GROUP BY loc) SELECT coalesce(u.loc,t.url) url, coalesce(u.occurrences,0) sitemap_entries, coalesce(t.clicks,0) clicks FROM urls u FULL JOIN traffic t ON u.loc=t.url ORDER BY url",
+      "rows": [
+        [
+          "https://example.test/a",
+          2,
+          80
+        ],
+        [
+          "https://example.test/b",
+          1,
+          0
+        ],
+        [
+          "https://example.test/c",
+          0,
+          20
+        ]
+      ]
+    }
+  ],
+  "article": {
+    "sql": "WITH urls AS (SELECT loc, count(*) occurrences FROM observed WHERE kind='url' GROUP BY loc) SELECT coalesce(u.loc,t.url) url, coalesce(u.occurrences,0) sitemap_entries, coalesce(t.clicks,0) clicks FROM urls u FULL JOIN traffic t ON u.loc=t.url ORDER BY url",
+    "columns": [
+      "url",
+      "sitemap_entries",
+      "clicks"
+    ],
+    "rows": [
+      [
+        "https://example.test/a",
+        2,
+        80
+      ],
+      [
+        "https://example.test/b",
+        1,
+        0
+      ],
+      [
+        "https://example.test/c",
+        0,
+        20
+      ]
+    ]
+  }
+}
